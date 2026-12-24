@@ -1,4 +1,4 @@
-// deploy/ai-ssh-wrapper: spúšťa sa kópia s logom v dočasnom priečinku, cez bash tak, ako ju spustí sshd.
+// deploy/ai-ssh-wrapper: a copy with its log in a temporary directory is run through bash, the way sshd runs it.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -23,9 +23,9 @@ const run = (cmd, file = wrapper) => spawnSync('bash', [file.replaceAll('\\', '/
   encoding: 'utf8', env: { ...process.env, SSH_ORIGINAL_COMMAND: cmd, SSH_CLIENT: '100.64.0.1 50000 22' },
 });
 
-test('wrapper prepustí bežné príkazy a zachová návratový kód', { skip: !hasBash }, () => {
-  assert.equal(run('echo ahoj').stdout.trim(), 'ahoj');
-  assert.equal(run('exit').status, 0); // kontrola stavu stroja v ssh-mcp
+test('wrapper lets ordinary commands through and keeps the exit code', { skip: !hasBash }, () => {
+  assert.equal(run('echo pong').stdout.trim(), 'pong');
+  assert.equal(run('exit').status, 0); // the host status check in ssh-mcp
   assert.equal(run('exit 3').status, 3);
   for (const cmd of [
     'grep reboot /dev/null', 'echo shutdown', 'echo docker network ls', 'echo "docker ps"', 'true # rm -rf /tmp/x',
@@ -33,7 +33,7 @@ test('wrapper prepustí bežné príkazy a zachová návratový kód', { skip: !
   ]) assert.notEqual(run(cmd).status, 126, cmd);
 });
 
-test('wrapper zastaví známe nehody a všetko zapíše do logu', { skip: !hasBash }, () => {
+test('wrapper stops known accidents and logs everything', { skip: !hasBash }, () => {
   for (const cmd of [
     'reboot', 'sudo reboot', '/sbin/shutdown -h now', 'systemctl reboot', 'echo x && poweroff',
     'docker network prune -f', 'docker  swarm leave --force', 'docker system prune -af', 'cd /tmp; docker volume prune',
@@ -47,23 +47,23 @@ test('wrapper zastaví známe nehody a všetko zapíše do logu', { skip: !hasBa
   }
   const lines = readFileSync(log, 'utf8');
   assert.match(lines, /src=100\.64\.0\.1 BLOCKED cmd=reboot/);
-  assert.match(lines, / RUN cmd=echo\\ ahoj/);
+  assert.match(lines, / RUN cmd=echo\\ pong/);
 });
 
-test('wrapper bez príkazu nedá shell a bez logu nič nespustí', { skip: !hasBash }, () => {
+test('wrapper gives no shell without a command and runs nothing without the log', { skip: !hasBash }, () => {
   const empty = run('');
   assert.equal(empty.status, 1);
-  assert.match(empty.stderr, /interaktivny shell je vypnuty/);
-  const noLog = run('echo nesmie-bezat', copy(join(dir, 'neexistuje', 'x.log')));
+  assert.match(empty.stderr, /interactive shell is disabled/);
+  const noLog = run('echo must-not-run', copy(join(dir, 'neexistuje', 'x.log')));
   assert.equal(noLog.status, 125);
-  assert.ok(!noLog.stdout.includes('nesmie-bezat'));
+  assert.ok(!noLog.stdout.includes('must-not-run'));
 });
 
-test('setup-host: blok nainštaluje wrapper a riadok s kľúčom, opakovane bez duplikátu', { skip: !hasBash }, async () => {
+test('setup-host: the block installs the wrapper and the key line, repeatedly without a duplicate', { skip: !hasBash }, async () => {
   const { setupScript } = await import('../src/setup.js');
   const key = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITESTtestTESTtestTESTtestTESTtestTESTtestTEST ssh-mcp';
-  assert.throws(() => setupScript({ wrapper: source, publicKey: `${key}'; reboot #`, address: '100.64.0.1' }), /verejný SSH kľúč/);
-  assert.throws(() => setupScript({ wrapper: source, publicKey: key, address: '1.2.3.4; reboot' }), /IP adresa/);
+  assert.throws(() => setupScript({ wrapper: source, publicKey: `${key}'; reboot #`, address: '100.64.0.1' }), /public SSH key/);
+  assert.throws(() => setupScript({ wrapper: source, publicKey: key, address: '1.2.3.4; reboot' }), /IP address/);
   const script = setupScript({ wrapper: source, publicKey: key, address: '100.64.0.1' });
   assert.match(script, /PermitRootLogin forced-commands-only/);
   assert.match(script, /ForceCommand \/root\/\.ssh\/ai-ssh-wrapper/);
@@ -71,12 +71,12 @@ test('setup-host: blok nainštaluje wrapper a riadok s kľúčom, opakovane bez 
   const home = join(dir, 'setup-home');
   const bin = join(dir, 'bin');
   mkdirSync(home); mkdirSync(bin);
-  writeFileSync(join(bin, 'sshd'), '#!/bin/sh\necho permitrootlogin prohibit-password\n', { mode: 0o755 }); // root povolený: sshd sa nemení
-  writeFileSync(join(home, 'authorized_keys'), 'ssh-ed25519 AAAAiny iny-kluc'); // bez konca riadku
+  writeFileSync(join(bin, 'sshd'), '#!/bin/sh\necho permitrootlogin prohibit-password\n', { mode: 0o755 }); // root allowed: sshd is not changed
+  writeFileSync(join(home, 'authorized_keys'), 'ssh-ed25519 AAAAother other-key'); // no trailing newline
   const sh = (p) => p.replaceAll('\\', '/');
   const apply = () => spawnSync('bash', [], { input: script, encoding: 'utf8', env: { ...process.env, SSH_MCP_SETUP_DIR: sh(home), PATH: `${bin}${delimiter}${process.env.PATH}` } });
   for (let i = 0; i < 2; i++) { const r = apply(); assert.match(r.stdout, /SSH_MCP_SETUP_OK/, r.stderr); }
   assert.equal(readFileSync(join(home, 'ai-ssh-wrapper'), 'utf8'), source);
   assert.deepEqual(readFileSync(join(home, 'authorized_keys'), 'utf8').split('\n'), [
-    'ssh-ed25519 AAAAiny iny-kluc', `restrict,pty,from="100.64.0.1",command="/root/.ssh/ai-ssh-wrapper" ${key}`, '']);
+    'ssh-ed25519 AAAAother other-key', `restrict,pty,from="100.64.0.1",command="/root/.ssh/ai-ssh-wrapper" ${key}`, '']);
 });

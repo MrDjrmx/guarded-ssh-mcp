@@ -3,11 +3,11 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-// Kto volá: 'stdio', alebo 'http:<ip>' nastavené v http.js.
+// Who is calling: 'stdio', or 'http:<ip>' set in http.js.
 export const caller = new AsyncLocalStorage();
 
-// Najlepšia snaha: zamaskuje bežné tvary tajomstiev v príkaze. Výstupy príkazov a obsah súborov sa nelogujú vôbec.
-// Maskovanie nesmie skryť, čo sa vykonalo: telo kľúča je iba base64 a hodnota v úvodzovkách s $ alebo ` sa nemaskuje celá.
+// Best effort: masks common secret shapes in a command. Command output and file contents are never logged.
+// Masking must not hide what was executed: a key body is base64 only, and a quoted value containing $ or ` is not masked whole.
 export function redact(s) {
   return s
     .replace(/(-----BEGIN [A-Z ]*PRIVATE KEY-----)[A-Za-z0-9+/=\s]*(-----END [A-Z ]*PRIVATE KEY-----)?/g, '$1***')
@@ -17,12 +17,12 @@ export function redact(s) {
     .replace(/((?<![A-Za-z0-9_])[A-Za-z0-9_]*(?:pass(?:word|wd)?|secret|token|api_?key|private_?key|credential)[A-Za-z0-9_]*\s*[=:]\s*)("[^"$`]*"|'[^']*'|[^\s;&|"'$`][^\s;&|]*)/gi, '$1***');
 }
 
-// Synchrónne a bez zachytenia chyby: ak sa audit nedá zapísať, príkaz sa nespustí.
+// Synchronous and uncaught on purpose: if the audit line cannot be written, the command does not run.
 export function audit(cfg, event, fields) {
   mkdirSync(dirname(cfg.auditLog), { recursive: true });
   const line = { ts: new Date().toISOString(), event, client: caller.getStore() ?? 'stdio', ...fields };
   if (line.command) {
-    // Odtlačok a dĺžka pôvodného príkazu: dá sa spätne overiť, čo presne bežalo, aj keď je časť zamaskovaná.
+    // Hash and length of the original command: what exactly ran can be verified later even when part of it is masked.
     line.sha256 = createHash('sha256').update(line.command).digest('hex');
     line.len = line.command.length;
     line.command = redact(line.command);

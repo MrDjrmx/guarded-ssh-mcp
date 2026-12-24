@@ -5,24 +5,24 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 export const configPath = () => process.env.SSH_MCP_CONFIG || join(homedir(), '.config', 'ssh-mcp', 'config.json');
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
-// Cieľ ide ako argument do ssh: nesmie vyzerať ako prepínač ani obsahovať nič okrem [user@]host.
+// The target is passed to ssh as an argument: it must not look like an option or contain anything but [user@]host.
 const TARGET = /^([A-Za-z0-9._-]+@)?[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
-const fail = (msg) => { throw new Error(`Konfigurácia: ${msg}`); };
+const fail = (msg) => { throw new Error(`Config: ${msg}`); };
 
 export function parseConfig(raw, baseDir) {
-  if (!raw || typeof raw !== 'object' || !raw.hosts || typeof raw.hosts !== 'object') fail('chýba objekt "hosts".');
+  if (!raw || typeof raw !== 'object' || !raw.hosts || typeof raw.hosts !== 'object') fail('the "hosts" object is missing.');
   const path = (p) => (p ? resolve(baseDir, p.replace(/^~(?=[\\/])/, homedir())) : undefined);
   const hosts = {};
   for (const [name, h] of Object.entries(raw.hosts)) {
-    if (!NAME.test(name)) fail(`neplatné meno stroja "${name}".`);
-    if ('password' in h || 'passphrase' in h) fail(`stroj "${name}": heslá nie sú podporované, iba SSH kľúče.`);
-    if (typeof h.target !== 'string' || !TARGET.test(h.target)) fail(`stroj "${name}": "target" musí byť [používateľ@]adresa.`);
+    if (!NAME.test(name)) fail(`invalid host name "${name}".`);
+    if ('password' in h || 'passphrase' in h) fail(`host "${name}": passwords are not supported, only SSH keys.`);
+    if (typeof h.target !== 'string' || !TARGET.test(h.target)) fail(`host "${name}": "target" must be [user@]address.`);
     const port = h.port ?? 22;
-    if (!Number.isInteger(port) || port < 1 || port > 65535) fail(`stroj "${name}": neplatný port.`);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) fail(`host "${name}": invalid port.`);
     hosts[name] = { target: h.target, port, identityFile: path(h.identityFile), scpLegacy: h.scpLegacy === true, os: h.os, description: h.description };
   }
-  if (!Object.keys(hosts).length) fail('zoznam strojov je prázdny.');
+  if (!Object.keys(hosts).length) fail('the host list is empty.');
   const http = raw.http ?? {};
   return {
     hosts,
@@ -46,30 +46,30 @@ export function parseConfig(raw, baseDir) {
 
 export function loadConfig(file = configPath()) {
   let text;
-  try { text = readFileSync(file, 'utf8'); } catch { fail(`súbor ${file} sa nedá prečítať (vytvor ho podľa config.example.json).`); }
+  try { text = readFileSync(file, 'utf8'); } catch { fail(`cannot read ${file} (create it from config.example.json).`); }
   let raw;
-  try { raw = JSON.parse(text); } catch (e) { fail(`${file} nie je platný JSON: ${e.message}`); }
+  try { raw = JSON.parse(text); } catch (e) { fail(`${file} is not valid JSON: ${e.message}`); }
   return parseConfig(raw, dirname(resolve(file)));
 }
 
 export function getHost(cfg, name) {
   const host = Object.hasOwn(cfg.hosts, name) ? cfg.hosts[name] : undefined;
-  if (!host) throw new Error(`Stroj "${name}" nie je v zozname povolených. Povolené: ${Object.keys(cfg.hosts).join(', ')}`);
+  if (!host) throw new Error(`Host "${name}" is not in the allowlist. Allowed: ${Object.keys(cfg.hosts).join(', ')}`);
   return host;
 }
 
-// Lokálna cesta pre upload/download; ak je nastavený transferDir, nesmie z neho vyjsť.
-// shortcut: symbolické odkazy vnútri transferDir sa nerozbaľujú; pridaj realpath, ak doň môže zapisovať niekto cudzí.
+// Local path for upload/download; when transferDir is set, it must stay inside it.
+// shortcut: symlinks inside transferDir are not resolved; add realpath if someone untrusted can write there.
 export function localPath(cfg, p) {
   const abs = resolve(cfg.transferDir ?? '.', p);
   const inside = (root) => { const rel = relative(root, abs); return !rel.startsWith('..') && !isAbsolute(rel); };
   if (cfg.transferDir) {
-    if (!inside(cfg.transferDir)) throw new Error(`Lokálna cesta musí byť v priečinku ${cfg.transferDir}.`);
+    if (!inside(cfg.transferDir)) throw new Error(`Local path must be inside ${cfg.transferDir}.`);
     return abs;
   }
-  // Bez transferDir je voľný celý disk okrem toho, čím by klient zrušil vlastné hranice: kľúče, konfigurácia, token, audit.
+  // Without transferDir the whole disk is open except what would let the client remove its own limits: keys, config, token, audit.
   const guarded = [join(homedir(), '.ssh'), dirname(configPath()), dirname(cfg.auditLog), cfg.knownHostsFile, cfg.http.tokenFile,
     ...Object.values(cfg.hosts).map((h) => h.identityFile)].filter(Boolean);
-  if (guarded.some(inside)) throw new Error('Táto lokálna cesta je chránená (SSH kľúče, konfigurácia a audit servera).');
+  if (guarded.some(inside)) throw new Error('This local path is protected (SSH keys, server config and audit log).');
   return abs;
 }

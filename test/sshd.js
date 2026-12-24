@@ -1,5 +1,5 @@
-// Lokálny testovací SSH server (127.0.0.1, náhodný port): príkazy spúšťa na tomto počítači v dočasnom priečinku,
-// SFTP mapuje na ten istý priečinok. Prijme iba jeden vygenerovaný kľúč; heslá odmieta.
+// Local test SSH server (127.0.0.1, random port): it runs commands on this computer in a temporary directory,
+// and maps SFTP to the same directory. It accepts a single generated key and refuses passwords.
 import { spawn, spawnSync } from 'node:child_process';
 import { closeSync, constants, fstatSync, mkdirSync, mkdtempSync, openSync, readSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,7 +10,7 @@ import { parseConfig } from '../src/config.js';
 const { Server, utils } = ssh2;
 const { STATUS_CODE, OPEN_MODE } = utils.sftp;
 
-// scp otvára cieľ aj bez TRUNC, na čo textové príznaky fs nestačia.
+// scp opens the destination without TRUNC too, which the text flags of fs cannot express.
 function fsFlags(f) {
   const rw = f & OPEN_MODE.WRITE ? (f & OPEN_MODE.READ ? constants.O_RDWR : constants.O_WRONLY) : constants.O_RDONLY;
   return rw | (f & OPEN_MODE.CREAT ? constants.O_CREAT : 0) | (f & OPEN_MODE.TRUNC ? constants.O_TRUNC : 0)
@@ -20,7 +20,7 @@ function fsFlags(f) {
 function sftpHandlers(sftp, root) {
   const open = new Map();
   let next = 0;
-  // Klient skončil: pošli návratový kód 0 a zavri kanál ako skutočný sftp-server, inak scp čaká alebo hlási chybu.
+  // The client is done: send exit code 0 and close the channel like a real sftp-server, otherwise scp waits or reports an error.
   sftp.on('end', () => { sftp._protocol.exitStatus(sftp.outgoing.id, 0); sftp.end(); });
   const path = (p) => resolve(root, p);
   const attrs = (s) => ({ mode: s.mode, uid: 0, gid: 0, size: s.size, atime: Math.floor(s.atimeMs / 1000), mtime: Math.floor(s.mtimeMs / 1000) });
@@ -46,7 +46,7 @@ function sftpHandlers(sftp, root) {
   sftp.on('CLOSE', (id, h) => guard(id, () => { closeSync(fd(h)); open.delete(h.readUInt32BE(0)); sftp.status(id, STATUS_CODE.OK); }));
 }
 
-// Na Windows kill() ukončí iba cmd.exe; potomok by ďalej držal dočasný priečinok.
+// On Windows kill() ends only cmd.exe; the child would keep holding the temporary directory.
 const killTree = (child) => (process.platform === 'win32' ? spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F']) : child.kill());
 
 export async function startSshd() {
@@ -70,7 +70,7 @@ export async function startSshd() {
       session.on('sftp', (ok) => sftpHandlers(ok(), root));
       session.on('exec', (ok, _no, info) => {
         const stream = ok();
-        // Vzdialený scp (scpLegacy) dostáva cestu v úvodzovkách pre POSIX shell a dáta cez stdin.
+        // The remote scp (scpLegacy) gets the path quoted for a POSIX shell and the data on stdin.
         const child = info.command.startsWith('scp ') ? spawn('bash', ['-c', info.command], { cwd: root }) : spawn(info.command, { shell: true, cwd: root });
         stream.pipe(child.stdin);
         child.stdin.on('error', () => {});
@@ -91,7 +91,7 @@ export async function startSshd() {
   const raw = {
     hosts: { box: { target: 'tester@127.0.0.1', port, identityFile: file('id_test', clientKey.private), os: 'test' } },
     knownHostsFile: file('known_hosts', `[127.0.0.1]:${port} ${hostKey.public}\n`),
-    sshConfigFile: file('ssh_config', ''), // testy nesmú čítať skutočný ~/.ssh/config
+    sshConfigFile: file('ssh_config', ''), // tests must not read the real ~/.ssh/config
     auditLog: 'audit.log',
     transferDir: 'transfers',
     connectTimeoutSec: 5,

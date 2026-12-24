@@ -7,7 +7,7 @@ import { toNodeHandler } from '@modelcontextprotocol/node';
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import { audit, caller } from './audit.js';
 
-// Bez TLS sa dá počúvať iba na loopbacku alebo na adrese Tailscale (tú šifruje WireGuard).
+// Without TLS it may listen only on loopback or a Tailscale address (encrypted by WireGuard).
 const privateNet = new BlockList();
 privateNet.addSubnet('127.0.0.0', 8);
 privateNet.addSubnet('100.64.0.0', 10);
@@ -18,8 +18,8 @@ export const isPrivateBind = (host) => isIP(host) !== 0 && privateNet.check(host
 
 export function readToken(cfg) {
   let token = process.env.SSH_MCP_TOKEN;
-  if (!token) try { token = readFileSync(cfg.http.tokenFile, 'utf8').trim(); } catch { /* chýba: hlási sa nižšie */ }
-  if (!token || token.length < 32) throw new Error(`HTTP režim vyžaduje token s aspoň 32 znakmi v ${cfg.http.tokenFile} (vytvor ho: ssh-mcp token) alebo v SSH_MCP_TOKEN.`);
+  if (!token) try { token = readFileSync(cfg.http.tokenFile, 'utf8').trim(); } catch { /* missing: reported below */ }
+  if (!token || token.length < 32) throw new Error(`HTTP mode requires a token of at least 32 characters in ${cfg.http.tokenFile} (create it: ssh-mcp token) or in SSH_MCP_TOKEN.`);
   return token;
 }
 
@@ -29,13 +29,13 @@ export function startHttp(cfg, factory) {
   const { host, port, tlsCert, tlsKey, behindProxy } = cfg.http;
   const expected = digest(`Bearer ${readToken(cfg)}`);
   const tls = tlsCert && tlsKey;
-  // behindProxy: kontajner bez zverejneného portu, TLS končí na Tailscale sidecari pred ním.
+  // behindProxy: a container with no published port; TLS terminates at the Tailscale sidecar in front of it.
   if (!tls && !behindProxy && !isPrivateBind(host)) {
-    throw new Error(`Bez TLS (http.tlsCert, http.tlsKey) sa dá počúvať iba na 127.0.0.1 alebo na adrese Tailscale (100.64.0.0/10), nie na ${host}.`);
+    throw new Error(`Without TLS (http.tlsCert, http.tlsKey) it may listen only on 127.0.0.1 or a Tailscale address (100.64.0.0/10), not on ${host}.`);
   }
   const mcp = toNodeHandler(createMcpHandler(factory));
   const clean = (v) => String(v).replace(/[^\w.:@+-]/g, '').slice(0, 80);
-  // Za proxy je adresa spojenia vždy sidecar; skutočného klienta pozná iba on (hlavičky dopĺňa tailscale serve).
+  // Behind the proxy the connection address is always the sidecar; only it knows the real client (tailscale serve adds the headers).
   const who = (req) => {
     const h = req.headers;
     const ip = clean((behindProxy && h['x-forwarded-for']) || req.socket.remoteAddress);
@@ -44,14 +44,14 @@ export function startHttp(cfg, factory) {
   let lastFail = 0;
   let suppressed = 0;
   const authFail = (client) => {
-    // Najviac jeden riadok za sekundu: neprihlásený klient nesmie zaplniť disk ani zhodiť server chybou zápisu.
+    // At most one line per second: an unauthenticated client must not fill the disk or crash the server with a write error.
     if (Date.now() - lastFail < 1000) { suppressed++; return; }
-    try { audit(cfg, 'auth_fail', { client, suppressed }); } catch (e) { console.error(`ssh-mcp: audit sa nedá zapísať: ${e.message}`); }
+    try { audit(cfg, 'auth_fail', { client, suppressed }); } catch (e) { console.error(`ssh-mcp: cannot write the audit log: ${e.message}`); }
     lastFail = Date.now();
     suppressed = 0;
   };
   const onRequest = (req, res) => {
-    // Všetko pred odovzdaním SDK je v try: výnimka v obsluhe požiadavky by inak zhodila celý proces aj bežiace joby.
+    // Everything before handing over to the SDK is in try: an exception in the request handler would otherwise crash the whole process and its running jobs.
     try {
       const client = who(req);
       if (!timingSafeEqual(digest(req.headers.authorization ?? ''), expected)) {

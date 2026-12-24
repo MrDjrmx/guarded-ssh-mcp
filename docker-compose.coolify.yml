@@ -1,5 +1,5 @@
-# ssh-mcp v Coolify: HTTP režim dostupný iba v tailnete (https://<TS_HOSTNAME>.<tailnet>.ts.net/mcp).
-# Žiadny port sa nezverejňuje; dnu aj von sa ide výhradne cez službu tailscale. Token generuje Coolify.
+# ssh-mcp in Coolify: HTTP mode reachable only inside the tailnet (https://<TS_HOSTNAME>.<tailnet>.ts.net/mcp).
+# No port is published; traffic in and out goes only through the tailscale service. Coolify generates the token.
 name: ssh-mcp
 
 x-logging: &logging
@@ -10,7 +10,7 @@ services:
   ssh-mcp:
     build: { context: ., dockerfile: deploy/Dockerfile, target: app }
     restart: unless-stopped
-    init: true # node ako PID 1 ignoruje SIGTERM a nezbiera osirelé procesy ssh
+    init: true # node as PID 1 ignores SIGTERM and does not reap orphaned ssh processes
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
     read_only: true
@@ -37,7 +37,7 @@ services:
     volumes:
       - tailscale-state:/var/lib/tailscale
     environment:
-      # Potrebný iba pri prvom štarte; identita uzla potom žije vo zväzku.
+      # Needed only on first start; the node identity then lives in the volume.
       TS_AUTHKEY: ${TS_AUTHKEY:-}
       TS_AUTH_ONCE: "true"
       TS_HOSTNAME: ${TS_HOSTNAME:-ssh-mcp}
@@ -46,7 +46,7 @@ services:
       TS_SOCKS5_SERVER: ":1055"
 
 networks:
-  # Pevný rozsah: funguje aj tam, kde sú predvolené pooly Dockera vyčerpané. Pri kolízii ho zmeň.
+  # Fixed range: works even where Docker's default pools are exhausted. Change it on a collision.
   edge:
     ipam:
       config:

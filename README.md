@@ -6,7 +6,7 @@ Slovak version: [README.sk.md](README.sk.md) · Use cases: [docs/USE-CASES.md](d
 
 The server runs on **one machine only** (your PC next to the client, or a container). Nothing is installed on the controlled hosts: they need an SSH server and a public key in `authorized_keys`.
 
-Runtime messages, tool descriptions and code comments are currently in Slovak.
+Runtime messages, tool descriptions and code comments are in English.
 
 ## Features
 

@@ -1,4 +1,4 @@
-// Vývoj: nainštaluje ssh-mcp globálne z tohto priečinka (balík, nie odkaz: node_modules nevzniknú v repozitári).
+// Development: installs ssh-mcp globally from this folder (a package, not a link: no node_modules appear in the repository).
 import { execSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

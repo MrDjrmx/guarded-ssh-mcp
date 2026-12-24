@@ -5,14 +5,14 @@ import { join } from 'node:path';
 import { audit, redact } from './audit.js';
 import { getHost, localPath } from './config.js';
 
-// Používa sa systémový OpenSSH: kľúče, agenta, ~/.ssh/config aj known_hosts rieši on,
-// tento proces súkromný kľúč nikdy nečíta.
-// shortcut: každý príkaz je nové SSH spojenie; pri stovkách príkazov za minútu pridaj ControlMaster (nie na Windows).
+// The system OpenSSH is used: it handles keys, the agent, ~/.ssh/config and known_hosts;
+// this process never reads a private key.
+// shortcut: every command is a new SSH connection; for hundreds of commands a minute add ControlMaster (not on Windows).
 function sshOptions(cfg, host) {
   const quoted = (p) => `"${p.replaceAll('\\', '/')}"`;
   const o = [
-    '-o', 'BatchMode=yes', // nikdy sa nepýta na heslo ani na potvrdenie
-    '-o', 'StrictHostKeyChecking=yes', // neznámy alebo zmenený host kľúč = odmietnutie
+    '-o', 'BatchMode=yes', // never prompts for a password or a confirmation
+    '-o', 'StrictHostKeyChecking=yes', // unknown or changed host key = refused
     '-o', 'PasswordAuthentication=no',
     '-o', 'KbdInteractiveAuthentication=no',
     '-o', `ConnectTimeout=${cfg.connectTimeoutSec}`,
@@ -25,8 +25,8 @@ function sshOptions(cfg, host) {
   return o;
 }
 
-const MAX_UNREAD = 2 * 1024 * 1024; // na job a prúd; staršie neprečítané dáta sa zahodia
-const CHUNK = 60_000; // najviac znakov na prúd v jednej odpovedi
+const MAX_UNREAD = 2 * 1024 * 1024; // per job and stream; older unread data is dropped
+const CHUNK = 60_000; // max characters per stream in one response
 const MAX_RUNNING = 16;
 const KEEP_FINISHED_MS = 15 * 60_000;
 const MAX_FINISHED = 50;
@@ -55,7 +55,7 @@ function run(bin, args, timeoutSec) {
     const finish = (code, error) => {
       if (job.exit !== undefined) return;
       clearTimeout(timer);
-      job.exit = code ?? -1; // -1: ukončené signálom (timeout, kill) alebo sa nepodarilo spustiť
+      job.exit = code ?? -1; // -1: killed by a signal (timeout, kill) or failed to start
       job.ended = Date.now();
       if (error) job.stderr += `${bin}: ${error.message}\n`;
       res(job);
@@ -69,29 +69,29 @@ function run(bin, args, timeoutSec) {
 export function startJob(cfg, hostName, command, { timeoutSec = cfg.defaultTimeoutSec, pty = false } = {}) {
   const host = getHost(cfg, hostName);
   if ([...jobs.values()].filter((j) => j.exit === undefined).length >= MAX_RUNNING) {
-    throw new Error(`Beží už ${MAX_RUNNING} príkazov; počkaj na ne alebo niektorý ukonči cez job_kill.`);
+    throw new Error(`${MAX_RUNNING} commands are already running; wait for them or end one with job_kill.`);
   }
   const finished = [...jobs.values()].filter((j) => j.exit !== undefined);
   for (const old of finished.slice(0, Math.max(0, finished.length - MAX_FINISHED))) jobs.delete(old.id);
   const id = `j${++seq}`;
   audit(cfg, 'exec_start', { job: id, host: hostName, command });
-  // shortcut: bez pty vzdialený proces po timeoute alebo job_kill dobehne sám; s pty (-tt) dostane SIGHUP.
+  // shortcut: without pty the remote process runs to its end after a timeout or job_kill; with pty (-tt) it gets SIGHUP.
   const args = [...sshOptions(cfg, host), ...(pty ? ['-tt'] : []), '-p', String(host.port), '--', host.target, command];
   const job = Object.assign(run('ssh', args, timeoutSec), { id, host: hostName, command });
   jobs.set(id, job);
   job.done.then(() => {
     setTimeout(() => jobs.delete(id), KEEP_FINISHED_MS).unref();
-    // Príkaz už dobehol: chyba zápisu nesmie zhodiť server ani ostatné bežiace joby.
+    // The command has already finished: a write error must not crash the server or the other running jobs.
     try {
       audit(cfg, 'exec_end', { job: id, host: hostName, exit: job.exit, ms: job.ended - job.started, timedOut: job.timedOut, killed: job.killed });
-    } catch (e) { console.error(`ssh-mcp: audit sa nedá zapísať: ${e.message}`); }
+    } catch (e) { console.error(`ssh-mcp: cannot write the audit log: ${e.message}`); }
   });
   return job;
 }
 
 export function getJob(id) {
   const job = jobs.get(id);
-  if (!job) throw new Error(`Job "${id}" neexistuje (dokončené joby sa po 15 minútach zabúdajú).`);
+  if (!job) throw new Error(`Job "${id}" does not exist (finished jobs are forgotten after 15 minutes).`);
   return job;
 }
 
@@ -105,7 +105,7 @@ export function killJob(job) {
   return job.done;
 }
 
-// Počká najviac waitSec na dokončenie a vráti dosiaľ neprečítaný výstup (po častiach).
+// Waits at most waitSec for completion and returns the output not read yet (in chunks).
 export async function readJob(job, waitSec) {
   let timer;
   await Promise.race([job.done, new Promise((r) => { timer = setTimeout(r, waitSec * 1000); })]);
@@ -120,7 +120,7 @@ export async function readJob(job, waitSec) {
   };
 }
 
-// Stav stroja: skutočné prihlásenie (overí sieť, host kľúč aj kľúč používateľa), nie iba ping.
+// Host status: a real login (verifies the network, the host key and the user key), not just a ping.
 export async function checkHost(cfg, hostName) {
   const host = getHost(cfg, hostName);
   const job = await run('ssh', [...sshOptions(cfg, host), '-p', String(host.port), '--', host.target, 'exit'], cfg.connectTimeoutSec + 5).done;
@@ -130,15 +130,15 @@ export async function checkHost(cfg, hostName) {
 
 async function scp(cfg, event, hostName, remote, local, upload) {
   const host = getHost(cfg, hostName);
-  if (!remote || /[\r\n]/.test(remote)) throw new Error('Neplatná vzdialená cesta.');
-  // scpLegacy: prenos cez vzdialený príkaz scp namiesto SFTP (stroje, kde SFTP nevidí celý disk, napr. UGOS). Cestu tam číta shell, preto úvodzovky.
+  if (!remote || /[\r\n]/.test(remote)) throw new Error('Invalid remote path.');
+  // scpLegacy: transfer through the remote scp command instead of SFTP (hosts where SFTP does not see the whole disk, e.g. UGOS). The shell reads the path there, hence the quotes.
   const spec = `${host.target}:${host.scpLegacy ? `'${remote.replaceAll("'", "'\\''")}'` : remote}`;
   const args = [...sshOptions(cfg, host), ...(host.scpLegacy ? ['-O', '-T'] : []), '-P', String(host.port), '-q', '--', ...(upload ? [local, spec] : [spec, local])];
-  audit(cfg, `${event}_start`, { host: hostName, path: remote }); // pred prenosom: bez auditu sa nič neprenesie
+  audit(cfg, `${event}_start`, { host: hostName, path: remote }); // before the transfer: nothing is transferred without an audit line
   const job = await run('scp', args, cfg.defaultTimeoutSec).done;
   const bytes = job.exit === 0 ? statSync(local).size : undefined;
   audit(cfg, event, { host: hostName, path: remote, bytes, exit: job.exit });
-  if (job.exit !== 0) throw new Error(`Prenos zlyhal (kód ${job.exit}${job.timedOut ? ', timeout' : ''}): ${job.stderr.trim()}`);
+  if (job.exit !== 0) throw new Error(`Transfer failed (code ${job.exit}${job.timedOut ? ', timeout' : ''}): ${job.stderr.trim()}`);
   return bytes;
 }
 
@@ -147,17 +147,17 @@ function withTemp(fn) {
   return fn(join(dir, 'f')).finally(() => rmSync(dir, { recursive: true, force: true }));
 }
 
-// shortcut: súbor sa stiahne celý a až potom sa kontroluje veľkosť; na veľké logy použi run_command s tail.
+// shortcut: the file is downloaded whole and only then is its size checked; for large logs use run_command with tail.
 export const readFile = (cfg, hostName, path) => withTemp(async (tmp) => {
   const bytes = await scp(cfg, 'read_file', hostName, path, tmp, false);
-  if (bytes > cfg.maxReadBytes) throw new Error(`Súbor má ${bytes} bajtov (limit ${cfg.maxReadBytes}). Použi download_file alebo run_command s tail/head.`);
+  if (bytes > cfg.maxReadBytes) throw new Error(`The file is ${bytes} bytes (limit ${cfg.maxReadBytes}). Use download_file or run_command with tail/head.`);
   const buf = readFileSync(tmp);
-  if (buf.includes(0)) throw new Error('Súbor je binárny; použi download_file.');
+  if (buf.includes(0)) throw new Error('The file is binary; use download_file.');
   return buf.toString('utf8');
 });
 
 export const writeFile = (cfg, hostName, path, content) => withTemp(async (tmp) => {
-  // scp prenáša práva súboru: 0600 by z nového súboru na stroji spravilo súbor iba pre roota. Dočasný priečinok je súkromný.
+  // scp carries the file mode: 0600 would make a new file on the host readable by root only. The temp directory is private.
   writeFileSync(tmp, content, { mode: 0o644 });
   return scp(cfg, 'write_file', hostName, path, tmp, true);
 });

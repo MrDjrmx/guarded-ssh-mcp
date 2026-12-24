@@ -4,7 +4,7 @@ Slovak version: [USE-CASES.sk.md](USE-CASES.sk.md)
 
 Concrete situations where `ssh-mcp` is useful. Each one lists an example prompt, the MCP tools the AI client ends up calling, and what to watch out for.
 
-The examples use three hosts from `config.example.json`: `nas`, `web1` and `db1`. Prompts can be written in any language; the tool descriptions and runtime messages of the server are currently in Slovak.
+The examples use three hosts from `config.example.json`: `nas`, `web1` and `db1`. Prompts can be written in any language; the tool descriptions and runtime messages of the server are in English.
 
 Things that apply to every case:
 

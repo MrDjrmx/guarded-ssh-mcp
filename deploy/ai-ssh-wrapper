@@ -1,36 +1,36 @@
 #!/bin/bash
-# ai-ssh-wrapper: vynuteny prikaz (command=) pre kluc, ktorym sa na stroj pripaja ssh-mcp.
-# Kazdu poziadavku zapise do logu a zastavi zname nehody. Chrani pred omylom, nie pred zamerom:
-# textovy filter sa da obist a prikazy bezia ako root.
-# Instalacia: /root/.ssh/ai-ssh-wrapper, vlastnik root, prava 700 (pozri README).
+# ai-ssh-wrapper: forced command (command=) for the key ssh-mcp uses to connect to this host.
+# Logs every request and stops known accidents. It protects against mistakes, not against intent:
+# a text filter can be bypassed and the commands run as root.
+# Install: /root/.ssh/ai-ssh-wrapper, owner root, mode 700 (see README).
 umask 077
 LOG=/root/ai-ssh.log
 SFTP=/usr/lib/openssh/sftp-server
 cmd="${SSH_ORIGINAL_COMMAND:-}"
 src="${SSH_CLIENT%% *}"
 
-# Jeden riadok na poziadavku. Bez zapisu do logu sa nic nespusti.
+# One line per request. Nothing runs without a log entry.
 log() {
   if ! printf '%s pid=%s src=%s %s cmd=%q\n' "$(date -Is)" "$$" "$src" "$1" "$cmd" >> "$LOG"; then
-    echo "ai-ssh-wrapper: log sa neda zapisat, prikaz nebol spusteny" >&2
+    echo "ai-ssh-wrapper: cannot write the log, the command was not run" >&2
     exit 125
   fi
 }
 
 if [ -z "$cmd" ]; then
   log NOSHELL
-  echo "ai-ssh-wrapper: interaktivny shell je vypnuty" >&2
+  echo "ai-ssh-wrapper: interactive shell is disabled" >&2
   exit 1
 fi
 
-# scp a sftp prichadzaju ako podsystem sftp; sshd sem posle prikaz podsystemu z sshd_config.
+# scp and sftp arrive as the sftp subsystem; sshd passes the subsystem command from sshd_config here.
 case "$cmd" in
   internal-sftp|"internal-sftp "*|"$SFTP"|"$SFTP "*|/usr/lib/sftp-server|"/usr/lib/sftp-server "*)
     log SFTP
     exec "$SFTP" ;;
 esac
 
-# Normalizacia pred porovnanim: novy riadok -> ';', tabulator -> medzera, bez uvodzoviek, jedna medzera.
+# Normalisation before matching: newline -> ';', tab -> space, quotes removed, single spaces.
 norm=${cmd//$'\r'/}
 norm=${norm//$'\n'/;}
 norm=${norm//$'\t'/ }
@@ -38,9 +38,9 @@ norm=${norm//\"/}
 norm=${norm//\'/}
 while [[ $norm == *'  '* ]]; do norm=${norm//  / }; done
 
-CP='(^|[;&|(){}`]) ?((sudo|exec|nohup|time|command|then|do|else) )*([^ ;&|]*/)?'  # pozicia prikazu
-E='($|[ ;&|)}`])'                                                                  # koniec slova
-A='( [^;&|]*)?'                                                                    # argumenty medzi tym
+CP='(^|[;&|(){}`]) ?((sudo|exec|nohup|time|command|then|do|else) )*([^ ;&|]*/)?'  # command position
+E='($|[ ;&|)}`])'                                                                  # end of word
+A='( [^;&|]*)?'                                                                    # arguments in between
 DENY=(
   "${CP}(shutdown|reboot|poweroff|halt)${E}"
   "${CP}systemctl${A} (reboot|poweroff|halt|kexec)${E}"

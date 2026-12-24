@@ -4,7 +4,7 @@ English version: [USE-CASES.md](USE-CASES.md)
 
 Konkrétne situácie, v ktorých je `ssh-mcp` užitočný. Pri každej je príklad zadania, nástroje MCP, ktoré AI klient nakoniec zavolá, a na čo si dať pozor.
 
-Príklady používajú tri stroje z `config.example.json`: `nas`, `web1` a `db1`. Zadania môžeš písať v ľubovoľnom jazyku; popisy nástrojov a hlásenia servera sú zatiaľ po slovensky.
+Príklady používajú tri stroje z `config.example.json`: `nas`, `web1` a `db1`. Zadania môžeš písať v ľubovoľnom jazyku; popisy nástrojov a hlásenia servera sú po anglicky.
 
 Čo platí pre všetky prípady:
 

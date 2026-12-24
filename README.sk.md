@@ -275,7 +275,7 @@ Súkromný kľúč vzniká vo zväzku `data` a nikdy ho neopustí; je tam aj aud
 
 Limity: naraz beží najviac 16 príkazov; dokončený job sa po 15 minútach zabudne (a drží sa najviac 50 dokončených); neprečítaný výstup sa drží do 2 MiB na prúd (staršie dáta sa zahodia a odpoveď to oznámi); jedna odpoveď nesie najviac 60 000 znakov na prúd.
 
-Opisy nástrojov, hlásenia za behu a komentáre v kóde sú zatiaľ po slovensky.
+Opisy nástrojov, hlásenia za behu a komentáre v kóde sú po anglicky.
 
 ### Prečo sú nástroje označené takto
 
