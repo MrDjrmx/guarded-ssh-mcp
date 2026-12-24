@@ -158,6 +158,8 @@ ssh-mcp setup-host nas | clip
 
 (`clip` vo Windows, `pbcopy` v macOS, `xclip` alebo `wl-copy` v Linuxe.) Obsah schránky vlož do root terminálu stroja. Skončí riadkom `SSH_MCP_SETUP_OK`. Blok nainštaluje wrapper vynúteného príkazu, pridá riadok do `authorized_keys` (`restrict,pty,from=,command=`) a do `/etc/ssh/sshd_config.d/` zapíše blok `Match` s `PermitRootLogin forced-commands-only` a `ForceCommand`. Adresa klienta je predvolene Tailscale adresa klienta; inú zadaj ako druhý argument.
 
+Nedá sa na stroji vkladať? Pošli blok ako súbor a spusti ho tam ako root: `ssh-mcp setup-host nas | ssh pouzivatel@nas "tr -d '\r' > ssh-mcp-setup.sh"`, potom `sudo bash ~pouzivatel/ssh-mcp-setup.sh`.
+
 **Zadanie.**
 
 > Na nas ukáž posledných 50 riadkov /root/ai-ssh.log a vypíš každú požiadavku označenú BLOCKED.

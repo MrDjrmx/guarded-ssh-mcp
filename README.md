@@ -156,6 +156,18 @@ ssh-mcp setup-host nas | clip
 
 `clip` is the Windows clipboard; use `pbcopy` on macOS and `xclip` or `wl-copy` on Linux. The host must be in the configuration with an `identityFile`, and `<identityFile>.pub` must exist. Paste the block into a root shell on the host; it ends with the line `SSH_MCP_SETUP_OK`.
 
+If pasting is awkward (a web console, a terminal that mangles long pastes), send the block as a file instead. Use any account you can already log in with, then run the file as root on the host (with `sudo`, or in a root shell without it):
+
+```
+ssh-mcp setup-host nas | ssh user@nas "tr -d '\r' > ssh-mcp-setup.sh"
+```
+
+```
+sudo bash ~user/ssh-mcp-setup.sh
+```
+
+`tr -d '\r'` removes the carriage returns that Windows PowerShell adds to piped text. The file holds the wrapper and the public key, no secret; delete it afterwards. Either way, run `ssh-mcp setup-host` on the client, never on the host: the host does not have the command.
+
 The client address defaults to the Tailscale IPv4 address of the machine you run the command on (`tailscale ip -4`). Without Tailscale, or when the server connects from somewhere else, pass the address as the second argument: `ssh-mcp setup-host nas 100.64.0.1`.
 
 ### What changes on the host

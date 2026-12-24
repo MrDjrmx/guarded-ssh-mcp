@@ -158,6 +158,8 @@ ssh-mcp setup-host nas | clip
 
 (`clip` on Windows, `pbcopy` on macOS, `xclip` or `wl-copy` on Linux.) Paste the clipboard into a root shell on the host. It ends with `SSH_MCP_SETUP_OK`. The block installs the forced-command wrapper, adds the `authorized_keys` line (`restrict,pty,from=,command=`) and writes a `Match` block with `PermitRootLogin forced-commands-only` and `ForceCommand` into `/etc/ssh/sshd_config.d/`. The client address defaults to the Tailscale address of the client; pass another one as a second argument.
 
+Cannot paste on the host? Send the block as a file and run it there as root: `ssh-mcp setup-host nas | ssh user@nas "tr -d '\r' > ssh-mcp-setup.sh"`, then `sudo bash ~user/ssh-mcp-setup.sh`.
+
 **Prompt.**
 
 > On nas, show the last 50 lines of /root/ai-ssh.log and list every request marked BLOCKED.

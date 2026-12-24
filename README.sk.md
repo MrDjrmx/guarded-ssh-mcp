@@ -162,6 +162,18 @@ ssh-mcp setup-host nas | clip
 
 `clip` je pre Windows; na macOS použi `pbcopy`, na Linuxe `xclip` alebo `wl-copy`. Príkaz vloží do schránky blok pre stroj `nas` z konfigurácie. Vlož ho do root terminálu stroja; skončí riadkom `SSH_MCP_SETUP_OK`.
 
+Ak je vkladanie nepohodlné (webová konzola, terminál, ktorý dlhý text pokazí), pošli blok ako súbor. Použi ľubovoľný účet, ktorým sa na stroj už vieš prihlásiť, a súbor potom na stroji spusti ako root (cez `sudo`, alebo v root termináli bez neho):
+
+```
+ssh-mcp setup-host nas | ssh pouzivatel@nas "tr -d '\r' > ssh-mcp-setup.sh"
+```
+
+```
+sudo bash ~pouzivatel/ssh-mcp-setup.sh
+```
+
+`tr -d '\r'` odstráni znaky návratu vozíka (CR), ktoré do textu pridáva Windows PowerShell. V súbore je wrapper a verejný kľúč, žiadne tajomstvo; po použití ho zmaž. V oboch prípadoch spúšťaj `ssh-mcp setup-host` na klientovi, nikdy na stroji: stroj ten príkaz nemá.
+
 - Stroj musí mať v konfigurácii `identityFile` a vedľa neho musí existovať verejný kľúč (`~/.ssh/ssh_mcp.pub`).
 - Adresa klienta je predvolene Tailscale adresa tohto počítača (zistí ju `tailscale ip -4`). Inú zadaj ako ďalší argument, musí to byť IP adresa: `ssh-mcp setup-host nas 100.64.0.1`.
 - Blok sa dá spustiť opakovane; starý riadok s tým istým kľúčom nahradí.
