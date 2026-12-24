@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "ssh": {
+      "command": "node",
+      "args": ["/path/to/ssh-mcp/src/index.js"]
+    }
+  }
+}

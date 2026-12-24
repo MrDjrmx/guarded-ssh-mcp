@@ -1,0 +1,11 @@
+{
+  "hosts": {
+    "nas": { "target": "root@100.64.0.10", "identityFile": "/data/id_ed25519", "os": "linux" },
+    "web1": { "target": "root@100.64.0.11", "identityFile": "/data/id_ed25519", "os": "linux" }
+  },
+  "knownHostsFile": "known_hosts",
+  "sshConfigFile": "ssh_config",
+  "auditLog": "/data/audit.log",
+  "transferDir": "/data/transfers",
+  "http": { "host": "0.0.0.0", "port": 8722, "behindProxy": true, "tokenFile": "/data/token" }
+}

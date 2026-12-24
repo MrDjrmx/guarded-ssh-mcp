@@ -1,0 +1,29 @@
+node_modules/
+*.tgz
+# Real configuration, tokens, keys, host lists and logs never belong in the repository
+# (they live in ~/.config/ssh-mcp or on the /data volume).
+/config.json
+config.*.json
+!config.example.json
+/deploy/config.json
+/deploy/known_hosts
+known_hosts*
+authorized_keys*
+token*
+ssh_mcp*
+*.p12
+*.pfx
+*.ppk
+*.crt
+.npmrc
+transfers/
+*.state
+*.log
+id_*
+*_ed25519*
+*_rsa*
+*.pem
+*.key
+*.pub
+.env
+.env.*

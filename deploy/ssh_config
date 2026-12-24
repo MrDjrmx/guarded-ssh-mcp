@@ -1,0 +1,3 @@
+# Kontajner nie je v tailnete sám: von ide cez SOCKS5 proxy Tailscale sidecaru.
+Host *
+  ProxyCommand nc -X 5 -x tailscale:1055 %h %p

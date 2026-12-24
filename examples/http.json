@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "ssh": {
+      "type": "http",
+      "url": "https://ssh-mcp.example.ts.net/mcp",
+      "headers": { "Authorization": "Bearer ${SSH_MCP_TOKEN}" }
+    }
+  }
+}

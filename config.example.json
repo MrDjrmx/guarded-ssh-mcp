@@ -1,0 +1,9 @@
+{
+  "hosts": {
+    "nas": { "target": "root@100.64.0.10", "identityFile": "~/.ssh/ssh_mcp", "os": "linux", "description": "NAS" },
+    "web1": { "target": "deploy@100.64.0.11", "identityFile": "~/.ssh/ssh_mcp", "os": "linux" },
+    "db1": { "target": "root@db1.example.ts.net", "port": 22, "identityFile": "~/.ssh/ssh_mcp", "os": "linux" }
+  },
+  "defaultTimeoutSec": 600,
+  "http": { "host": "127.0.0.1", "port": 8722 }
+}

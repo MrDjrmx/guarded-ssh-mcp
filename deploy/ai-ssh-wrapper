@@ -1,0 +1,63 @@
+#!/bin/bash
+# ai-ssh-wrapper: vynuteny prikaz (command=) pre kluc, ktorym sa na stroj pripaja ssh-mcp.
+# Kazdu poziadavku zapise do logu a zastavi zname nehody. Chrani pred omylom, nie pred zamerom:
+# textovy filter sa da obist a prikazy bezia ako root.
+# Instalacia: /root/.ssh/ai-ssh-wrapper, vlastnik root, prava 700 (pozri README).
+umask 077
+LOG=/root/ai-ssh.log
+SFTP=/usr/lib/openssh/sftp-server
+cmd="${SSH_ORIGINAL_COMMAND:-}"
+src="${SSH_CLIENT%% *}"
+
+# Jeden riadok na poziadavku. Bez zapisu do logu sa nic nespusti.
+log() {
+  if ! printf '%s pid=%s src=%s %s cmd=%q\n' "$(date -Is)" "$$" "$src" "$1" "$cmd" >> "$LOG"; then
+    echo "ai-ssh-wrapper: log sa neda zapisat, prikaz nebol spusteny" >&2
+    exit 125
+  fi
+}
+
+if [ -z "$cmd" ]; then
+  log NOSHELL
+  echo "ai-ssh-wrapper: interaktivny shell je vypnuty" >&2
+  exit 1
+fi
+
+# scp a sftp prichadzaju ako podsystem sftp; sshd sem posle prikaz podsystemu z sshd_config.
+case "$cmd" in
+  internal-sftp|"internal-sftp "*|"$SFTP"|"$SFTP "*|/usr/lib/sftp-server|"/usr/lib/sftp-server "*)
+    log SFTP
+    exec "$SFTP" ;;
+esac
+
+# Normalizacia pred porovnanim: novy riadok -> ';', tabulator -> medzera, bez uvodzoviek, jedna medzera.
+norm=${cmd//$'\r'/}
+norm=${norm//$'\n'/;}
+norm=${norm//$'\t'/ }
+norm=${norm//\"/}
+norm=${norm//\'/}
+while [[ $norm == *'  '* ]]; do norm=${norm//  / }; done
+
+CP='(^|[;&|(){}`]) ?((sudo|exec|nohup|time|command|then|do|else) )*([^ ;&|]*/)?'  # pozicia prikazu
+E='($|[ ;&|)}`])'                                                                  # koniec slova
+A='( [^;&|]*)?'                                                                    # argumenty medzi tym
+DENY=(
+  "${CP}(shutdown|reboot|poweroff|halt)${E}"
+  "${CP}systemctl${A} (reboot|poweroff|halt|kexec)${E}"
+  "${CP}init [06]${E}"
+  "${CP}mkfs[^ ;&|]*${E}"
+  "${CP}dd${A} of=/dev/(sd|hd|vd|nvme|md|dm-|mapper/|mmcblk)"
+  "${CP}rm ([^;&|]* )?(-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)${A} /(\\*|volume[0-9]+(/docker)?(/\\*?)?)?${E}"
+  "${CP}docker${A} (swarm|(system|network|volume|image) prune|volume (rm|remove))${E}"
+  "${CP}docker[ -]compose${A} down${A} (-v|--volumes)${E}"
+)
+for re in "${DENY[@]}"; do
+  if [[ $norm =~ $re ]]; then
+    log BLOCKED
+    echo "ai-ssh-wrapper: BLOCKED: ${BASH_REMATCH[0]}" >&2
+    exit 126
+  fi
+done
+
+log RUN
+exec /bin/bash -c "$cmd"
